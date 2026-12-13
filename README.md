@@ -1,213 +1,382 @@
-# Lab01 — Características de Repositórios Populares no GitHub
+<img width="1600" style="height:auto; border-radius: 12px;" alt="banner" src="image/banner.png" />
 
-Laboratório 01 da disciplina **Laboratório de Experimentação de Software** — Engenharia de Software, 6º período.
+# 📊 Anatomia dos Repositórios Populares do GitHub
 
-O objetivo é coletar e analisar dados dos **1.000 repositórios com maior número de estrelas no GitHub**, respondendo às 7 questões de pesquisa obrigatórias do enunciado (RQ01–RQ07) sobre maturidade, contribuição, frequência de releases, atualização, linguagem, qualidade de issues e linguagem vs. contribuição — mais uma questão bônus proposta pelo próprio grupo (RQ08, razão forks/estrelas).
+> Pipeline de dados em Python que coleta os **1.000 repositórios mais estrelados do GitHub** via API GraphQL, persiste em PostgreSQL e responde a 8 questões de pesquisa sobre maturidade, contribuição externa, releases, atualização, linguagens e qualidade de issues.
+
+**Curso:** Engenharia de Software
+**Disciplina:** Laboratório de Experimentação de Software
+**Professor:** Danilo Maia
+**Turno / Período:** Noite — 6º período
+**Laboratório:** Lab01 — Características de Repositórios Populares + Setup do Kanban
+**Grupo:** Arthur Luiz Alves Soares · Guilherme de Almeida Rocha Vieira · Marcos Alberto Ferreira Pinto
+
+![Python](https://img.shields.io/badge/Python-3-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![GraphQL](https://img.shields.io/badge/GitHub-GraphQL_API-E10098?style=for-the-badge&logo=graphql&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Supabase-3FCF8E?style=for-the-badge&logo=supabase&logoColor=white)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-Fila_de_jobs-FF6600?style=for-the-badge&logo=rabbitmq&logoColor=white)
+![Plotly](https://img.shields.io/badge/Plotly-Dashboard-3F4F75?style=for-the-badge&logo=plotly&logoColor=white)
+![Pandas](https://img.shields.io/badge/Pandas-Análise-150458?style=for-the-badge&logo=pandas&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/Licença-MIT-green?style=for-the-badge)
 
 ---
 
-## Questões de Pesquisa
+## Sumário
+
+- [Visão geral](#-visão-geral)
+- [Questões de pesquisa](#-questões-de-pesquisa)
+- [Principais resultados](#-principais-resultados)
+- [Arquitetura](#️-arquitetura)
+- [Decisões técnicas](#-decisões-técnicas)
+- [Estrutura do repositório](#-estrutura-do-repositório)
+- [Como executar](#-como-executar)
+- [Visualizações e dashboard](#-visualizações-e-dashboard)
+- [Processo: Sprints e Kanban](#-processo-sprints-e-kanban)
+- [Documentação](#-documentação)
+- [Equipe](#-equipe)
+- [Referências](#-referências)
+
+---
+
+## 🎯 Visão geral
+
+O laboratório investiga **o que caracteriza um repositório popular no GitHub**. A popularidade é operacionalizada pelo número de estrelas, e a amostra é formada pelos **1.000 repositórios com mais estrelas** na plataforma (coleta de agosto de 2026).
+
+O projeto entrega:
+
+1. **Coleta** resiliente via GraphQL, com fila de rate limit, retomada de coleta e redução automática do tamanho de página.
+2. **Persistência** em Postgres compartilhado (Supabase), com estado de paginação salvo para retomar de onde parou.
+3. **Análise estatística** por questão de pesquisa: descritiva, ausentes, outliers e confronto com a hipótese informal.
+4. **Validação cruzada** de amostras contra a API REST do GitHub.
+5. **Visualizações** em HTML interativo (Plotly) e um **dashboard** único com todas as RQs.
+6. **Setup do Kanban** (GitHub Projects v2) com snapshots exportados ao fim de cada sprint.
+
+---
+
+## 🔬 Questões de Pesquisa
 
 | # | Pergunta | Métrica |
 |---|----------|---------|
-| RQ01 | Sistemas populares são maduros/antigos? | Idade do repositório (data de criação até hoje) |
-| RQ02 | Sistemas populares recebem muita contribuição externa? | Total de pull requests aceitas (merged) |
+| RQ01 | Sistemas populares são maduros/antigos? | Idade do repositório (data de criação até a coleta) |
+| RQ02 | Sistemas populares recebem muita contribuição externa? | Total de pull requests aceitas (*merged*) |
 | RQ03 | Sistemas populares lançam releases com frequência? | Total de releases |
-| RQ04 | Sistemas populares são atualizados com frequência? | Tempo desde a última atualização |
-| RQ05 | Sistemas populares são escritos nas linguagens mais populares? | Linguagem primária de cada repositório |
-| RQ06 | Sistemas populares possuem alto percentual de issues fechadas? | Razão entre issues fechadas e total de issues |
-| RQ07 | Sistemas em linguagens populares recebem mais contribuição, releases e atualizações? | RQ02, RQ03 e RQ04 segmentados por linguagem |
-| RQ08 ⭐ (bônus, inovação do grupo) | Repositórios populares refletem engajamento real (forks) ou popularidade passiva (estrelas)? | Razão forks/estrelas (`fork_count / stargazer_count`) |
+| RQ04 | Sistemas populares são atualizados com frequência? | Dias desde o último push |
+| RQ05 | Sistemas populares são escritos nas linguagens mais populares? | Linguagem primária, comparada ao TIOBE Index |
+| RQ06 | Sistemas populares possuem alto percentual de issues fechadas? | Issues fechadas ÷ total de issues |
+| RQ07 | Linguagens populares recebem mais contribuição, releases e atualizações? | RQ02, RQ03 e RQ04 segmentados por linguagem |
+| RQ08 ⭐ | Estrelas refletem engajamento real (forks) ou popularidade passiva? | `fork_count / stargazer_count` *(bônus, proposta do grupo)* |
 
-A referência adotada para "linguagens mais populares" é o **TIOBE Index** (tiobe.com/tiobe-index), edição de agosto de 2026, mantida ao longo de todo o laboratório — a mesma fonte usada em `docs/relatorio.md` e `docs/metodologia.md`.
+A referência para "linguagens mais populares" é o **TIOBE Index de agosto de 2026**, mantida em todo o laboratório. O modelo **Goal-Question-Metric** que amarra objetivo, questões e métricas está em [`docs/relatorio.md`](docs/relatorio.md#21-estrutura-gqm).
 
 ---
 
-## Arquitetura
+## 📈 Principais resultados
 
-A solução é uma pipeline de dados 100% Python dividida em quatro camadas:
+Sobre os 1.000 repositórios coletados:
+
+| RQ | Métrica | Resultado | Hipótese |
+|----|---------|-----------|:--------:|
+| RQ01 | Mediana de idade | **7,70 anos** (cauda < 1,5 ano: 2,1%) | ✅ |
+| RQ02 | Mediana de PRs aceitas | **768** (média 4.212, 123 outliers altos) | ✅ |
+| RQ03 | Mediana de releases | **39,5** (28% sem releases formais) | ✅ |
+| RQ04 | Mediana de dias desde o último push | **3,11 dias** | ⚠️ parcial |
+| RQ05 | Linguagem líder | **Python (22,9%)**; TypeScript em 2º (17,4%), fora do top 20 do TIOBE | ✅ |
+| RQ06 | Mediana de issues fechadas | **0,8763** | ✅ |
+| RQ07 | Spearman (popularidade da linguagem × métrica) | ρ = 0,52 (PRs) · 0,39 (releases) · 0,39 (atualização), **sem significância** (n = 10) | ✅ |
+| RQ08 | Mediana `fork_star_ratio` | **0,1144**; grupo suspeito de star-farming: 0,1190 | ❌ |
+
+**Em uma frase:** repositórios populares são maduros, ativos e bem mantidos; contribuição externa, releases e atualização caminham juntas (ρ = 0,61), mas o **tipo de projeto pesa mais do que a linguagem**. A razão forks/estrelas, sozinha, não distingue star-farming.
+
+Análises completas, tabelas e gráficos em [`docs/relatorio.md`](docs/relatorio.md) (seção 4).
+
+---
+
+## 🏗️ Arquitetura
 
 ```
 GitHub GraphQL API
         │
         ▼
-   [Coleta]  ←── client HTTP próprio com fila de rate limit
-        │         persiste incrementalmente no Postgres (Supabase)
-        ▼         (permite retomar coleta interrompida, time todo lê o mesmo banco)
-   [Banco]   ←── Postgres compartilhado (Supabase — ver "Configuração do Supabase")
+   [Coleta]  ←── client HTTP próprio (urllib) com fila de rate limit
+        │         e redução automática do tamanho de página
         │
-        ├──▶ [Análise]    ←── Python + pandas + seaborn/matplotlib
-        │         │              uma pessoa por grupo de RQs
+        │    ┌──────────────────────────────────────────┐
+        │    │ RabbitMQ (opcional): producer → consumer │
+        │    │ cada job = 1 página; o consumer persiste │
+        │    │ e enfileira o próximo job                │
+        │    └──────────────────────────────────────────┘
+        ▼
+   [Banco]   ←── PostgreSQL compartilhado (Supabase)
+        │         tabelas: repositories, collection_state
+        │
+        ├──▶ [Análise]    ←── Python + pandas
+        │         │              um módulo por grupo de RQs
         │         ▼
-        │    charts/ (PNG para o relatório)
+        │    docs/analises/*.md   +   docs/visualizacoes/*.html|png
         │
-        └──▶ [Dashboard]  ←── plotly → dashboard.html interativo
+        └──▶ [Dashboard]  ←── Plotly → dashboard.html (abas, KPIs e tabela pesquisável)
 ```
 
-**Por que um banco (e não só o CSV)?** Dois motivos documentados na metodologia:
-1. **Coleta incremental:** se o script falhar no meio dos 1.000 repos, retoma do último cursor salvo sem reprocessar.
-2. **Análise com SQL:** aggregations por linguagem (RQ07) são mais expressivas com `GROUP BY` do que com manipulação manual de listas.
+---
 
-**Por que Postgres/Supabase (e não SQLite local)?** O projeto começou com SQLite local, mas cada integrante tinha seu próprio `repos.db` isolado — ninguém além de quem rodou a coleta conseguia consultar os dados. Migramos para um projeto Postgres compartilhado no Supabase: todo o time lê/escreve o mesmo banco, sem precisar sincronizar arquivo `.db` manualmente. As duas razões do SQLite (coleta incremental + análise com SQL) continuam valendo — só a camada física mudou.
+## 🧠 Decisões técnicas
 
-**Conexão via pooler, não conexão direta:** o host de conexão direta do Supabase (`db.<ref>.supabase.co`) só resolve endereço IPv6, o que falha em redes sem suporte a IPv6 (comum em algumas redes domésticas/4G). Use o host do **Connection Pooling** (`aws-0-<region>.pooler.supabase.com`, modo *Transaction*, porta 6543) — ver `.env.example`.
+<details>
+<summary><b>Por que Postgres/Supabase e não só CSV ou SQLite?</b></summary>
 
-**Por que `urllib` e não `requests`?** O enunciado proíbe bibliotecas de terceiros que consultem a API do GitHub. O `urllib.request` é built-in e cobre exatamente o que precisamos, evitando qualquer ambiguidade na interpretação da regra. (O driver `psycopg2` é third-party, mas fala com o banco — não com a API do GitHub — então está fora dessa restrição.)
+1. **Coleta incremental:** se o script falhar no meio dos 1.000 repositórios, retoma do último cursor salvo sem reprocessar.
+2. **Análise com SQL:** as agregações por linguagem (RQ07) são mais expressivas com `GROUP BY`.
+3. **Dados compartilhados:** o projeto começou com SQLite local, mas cada integrante tinha o próprio `repos.db`. Com um Postgres único, todo o time lê e escreve no mesmo banco, sem sincronizar arquivos.
 
-**Rate limit:** a API GraphQL do GitHub limita a 5.000 pontos/hora. Cada resposta retorna `rateLimit.remaining` e `rateLimit.resetAt`. O client monitora esse campo e dorme até o reset quando o saldo está abaixo de um threshold definido — sem perda de dados e sem requisições desnecessárias. Também é comum receber um HTTP 403 de rate limit secundário (abuso por rajada de requisições) com header `Retry-After`; o client trata isso como erro retentável e espera o tempo indicado antes de tentar de novo.
+O CSV (`app/data/repos.csv`) continua sendo gerado como exportação para o entregável da S02.
+</details>
 
-**Rate limit e tamanho de página (por que o batch é 25, não 100):** testamos a `REPOSITORY_SEARCH_QUERY` diretamente contra a API em 2026-08-08 variando `perPage`. A partir de `perPage=40` o GitHub passou a responder **HTTP 502 (Bad Gateway)** de forma consistente; até `perPage=35` a resposta veio OK naquele teste. A hipótese mais provável é o custo de computar `totalCount` de `pullRequests`, `releases` e `issues` (open/closed) para muitos repositórios na mesma resposta, o que aparentemente estoura algum timeout do lado do GitHub — não é um limite documentado oficialmente pela API. Por segurança, o coletor usa **25 como tamanho de lote padrão** (`DEFAULT_BATCH_SIZE` em `collector.py`), com folga do limiar de 35-40 observado. Essa é uma decisão de metodologia que vale citar no relatório final: a coleta dos 100 (S01) e dos 1.000 (S02) repositórios não é feita em uma única requisição GraphQL, e sim em múltiplos lotes menores, com o estado (cursor + total já coletado) persistido no Postgres entre lotes — o que também é o mecanismo que permite retomar uma coleta interrompida sem reprocessar repositórios já salvos.
+<details>
+<summary><b>Por que o pooler do Supabase e não a conexão direta?</b></summary>
 
-**Atualização (2026-08-11):** o limiar de `perPage=35-40` não é um teto confiável — em execução real contra a API, um lote de `perPage=25` retornou 502 de forma consistente (3 tentativas, mesmo após o retry/backoff do client) para uma página específica, provavelmente por causa de repositórios com contagens muito altas de PRs/issues caindo naquele lote. O custo parece depender de *quais* repositórios estão na página, não só do tamanho dela. Por isso `collect_total` (em `collector.py`) agora reduz `perPage` automaticamente pela metade (até um piso de `MIN_BATCH_SIZE=5`) sempre que uma página falha de forma retentável mesmo após o client esgotar as tentativas, e repete essa mesma página com o lote menor — sem perder o progresso já salvo (o cursor só avança em páginas bem-sucedidas). Na prática isso já resolveu o caso observado: a coleta completou os 100 repositórios sem intervenção manual.
+O host de conexão direta (`db.<ref>.supabase.co`) só resolve IPv6, o que falha em redes sem suporte (comum em redes domésticas e 4G). Use o host do **Connection Pooling** (`aws-0-<region>.pooler.supabase.com`, modo *Transaction*, porta `6543`). Veja `app/.env.example`.
+</details>
+
+<details>
+<summary><b>Por que <code>urllib</code> e não <code>requests</code>?</b></summary>
+
+O enunciado proíbe bibliotecas de terceiros que consultem a API do GitHub. O `urllib.request` é nativo e cobre o necessário, sem ambiguidade na regra. O `psycopg2` é de terceiros, mas fala com o banco, não com a API do GitHub.
+</details>
+
+<details>
+<summary><b>Rate limit</b></summary>
+
+A API GraphQL limita a 5.000 pontos/hora. Cada resposta traz `rateLimit.remaining` e `rateLimit.resetAt`. O client monitora esse saldo e dorme até o reset quando ele cai abaixo do threshold. O **rate limit secundário** (HTTP 403 com `Retry-After`) é tratado como erro retentável: o client espera o tempo indicado e tenta de novo.
+</details>
+
+<details>
+<summary><b>Por que lotes de 25 e não 100 repositórios por requisição?</b></summary>
+
+Em testes de 2026-08-08, a `REPOSITORY_SEARCH_QUERY` passou a responder **HTTP 502** de forma consistente a partir de `perPage=40`. A hipótese é o custo de computar `totalCount` de PRs, releases e issues para muitos repositórios na mesma resposta. Por isso `DEFAULT_BATCH_SIZE = 25`.
+
+**Atualização (2026-08-11):** o limiar não é um teto confiável. Um lote de 25 também retornou 502 numa página específica, porque o custo depende de *quais* repositórios caem na página. Agora `collect_total` (em `collector.py`) **reduz o `perPage` pela metade** (piso `MIN_BATCH_SIZE=5`) quando uma página falha após esgotar as tentativas, e repete a mesma página com o lote menor. O cursor só avança em páginas bem-sucedidas, então nenhum progresso é perdido.
+</details>
+
+<details>
+<summary><b>Por que RabbitMQ?</b></summary>
+
+Em vez de um script sequencial com `time.sleep`, a coleta pode rodar como **fila de jobs**: o producer publica o job inicial, cada consumer processa uma página, persiste os dados e enfileira o próximo. Isso desacopla paginação de persistência e torna a coleta retomável após falhas ou rate limits.
+</details>
 
 ---
 
-## Estrutura de Sprints
+## 📁 Estrutura do repositório
 
-| Sprint | Entrega | Pontos |
-|--------|---------|--------|
-| **S01** | Query GraphQL + coleta de 100 repos + GitHub Projects configurado | 4 |
-| **S02** | Paginação para 1.000 repos + CSV + hipóteses informais + snapshot Kanban | 4 |
-| **S03** | Análise estatística + visualizações + dashboard interativo | 4 |
-| **Relatório** | Documento final com resultados, discussão e configuração do processo | 3 |
+```
+.
+├── app/
+│   ├── src/              # coleta: client GraphQL/REST, collector, storage, fila RabbitMQ, validações
+│   │   └── queue/        # publisher, consumer, dispatcher e handlers de paginação
+│   ├── analysis/         # análises (analyze_*) e relatórios HTML (report_*) por RQ
+│   ├── kanban/           # exportador de snapshots do GitHub Projects v2
+│   │   └── snapshots/    # CSVs de cada sprint
+│   ├── data/repos.csv    # export dos 1.000 repositórios
+│   └── tests/            # suíte pytest
+├── docker/rabbitmq/      # Dockerfile do RabbitMQ
+├── docker-compose.yml
+├── docs/
+│   ├── relatorio.md      # relatório final (GQM, metodologia, resultados, conclusão)
+│   ├── metodologia.md    # decisões metodológicas
+│   ├── analises/         # análise estatística por RQ
+│   ├── validacoes/       # validação cruzada GraphQL × REST
+│   ├── visualizacoes/    # relatórios HTML, dashboard e imagens
+│   ├── dados/            # matrizes de correlação (CSV)
+│   └── enunciado/        # enunciado do laboratório
+└── image/                # banner do README
+```
 
 ---
 
-## Como Executar
+## 🚀 Como executar
 
-> Instruções completas serão adicionadas ao longo das sprints.
+> Todos os comandos rodam a partir de `app/`.
+
+### 1. Configuração (uma vez por pessoa)
 
 ```bash
 cd app
-
-# Configuração (uma vez por pessoa)
 cp .env.example .env
-# edite .env e preencha:
-#   GITHUB_TOKEN=<token com escopo public_repo>
-#   SUPABASE_HOST/PORT/DB_NAME/USER/PASSWORD  (peça as credenciais do projeto
-#   Supabase do grupo a quem criou o projeto — todo mundo aponta pro mesmo
-#   banco. Use o host do Connection Pooling, não o de conexão direta — ver
-#   "Conexão via pooler" acima)
+```
 
-# Dependências (psycopg2 para o Postgres; coleta em si só usa stdlib)
+Preencha o `.env`:
+
+| Variável | Descrição |
+|----------|-----------|
+| `GITHUB_TOKEN` | Token com escopo `public_repo` |
+| `SUPABASE_HOST` / `PORT` / `DB_NAME` / `USER` / `PASSWORD` | Credenciais do projeto Supabase do grupo (host do **pooler**, porta `6543`) |
+| `RABBITMQ_HOST` / `PORT` / `USER` / `PASS` | Apenas se usar a coleta via fila (padrão: `localhost:5672`, `guest`) |
+
+### 2. Dependências
+
+```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
+```
 
-# Testes automatizados (os que tocam o banco usam tabelas isoladas —
-# test_repositories/test_collection_state — e são pulados se o .env não
-# tiver as variáveis do Supabase configuradas)
+### 3. Testes
+
+```bash
 pytest
+```
 
-# Coleta (grava no Postgres compartilhado, retomável se interrompida —
-# o cursor fica salvo em collection_state, então qualquer pessoa do time
-# pode continuar de onde a última coleta parou)
-# --per-page controla o tamanho de cada requisição à API (padrão 25 — ver
-# "Rate limit e tamanho de página" acima sobre por que não usar 100 direto).
-# --total, se informado, encadeia lotes de --per-page até atingir a meta.
-python -m src.collector                        # 1 lote de 25 repos
-python -m src.collector --per-page 25 --total 100   # S01: 100 repos (4 lotes de 25)
-python -m src.collector --per-page 25 --total 1000  # S02: 1.000 repos (paginação completa)
-# Ao usar --total, o coletor valida no fim: total_rows == meta e distinct_ids == meta.
-# Exemplo da S02: exige exatamente 1.000 registros sem duplicatas de id.
+Os testes que tocam o banco usam tabelas isoladas (`test_repositories` e `test_collection_state`) e são **pulados** se o `.env` não tiver as variáveis do Supabase.
 
-# Validação cruzada RQ01/RQ02 contra a API REST do GitHub (Issue #4)
-# gera docs/validacoes/validacao-rq01-rq02.md — decisões metodológicas em docs/metodologia.md
-python -m src.validate_rq01_rq02 --sample-size 8
+### 4. Coleta
 
-# Validação cruzada RQ03/RQ04 contra a API REST do GitHub
-# gera docs/validacoes/validacao-rq03-rq04.md
+```bash
+python -m src.collector                              # 1 lote de 25 repositórios
+python -m src.collector --per-page 25 --total 100    # S01: 100 repositórios
+python -m src.collector --per-page 25 --total 1000   # S02: 1.000 repositórios
+```
+
+A coleta é **retomável**: o cursor fica em `collection_state`, então qualquer integrante continua de onde a última execução parou. Com `--total`, o coletor valida no fim `total_rows == meta` e `distinct_ids == meta`.
+
+**Alternativa com fila (RabbitMQ):**
+
+```bash
+docker compose up -d rabbitmq        # painel em http://localhost:15672
+python -m src.produce --total 1000   # publica o job inicial
+python -m src.consume                # processa páginas até concluir
+```
+
+### 5. Validação cruzada com a API REST
+
+```bash
+python -m src.validate_rq01_rq02 --sample-size 8   # → docs/validacoes/validacao-rq01-rq02.md
 python -m src.validate_rq03_rq04 --sample-size 8
-
-# Validação cruzada RQ05/RQ06 contra a API REST do GitHub (Issue #6)
-# gera docs/validacoes/validacao-rq05-rq06.md
 python -m src.validate_rq05_rq06 --sample-size 8
+python -m src.validate_rq08      --sample-size 8
+```
 
-# Validação cruzada RQ08 (bônus) — fork_count contra a API REST do GitHub
-# gera docs/validacoes/validacao-rq08.md — decisão metodológica em docs/metodologia.md
-python -m src.validate_rq08 --sample-size 8
+### 6. Export para CSV
 
-# Export para CSV (lê do Postgres, grava data/repos.csv)
-python -m src.export
+```bash
+python -m src.export                 # → data/repos.csv
+```
 
-# Análise RQ01/RQ02 (1.000 repositórios completos) — estatística descritiva,
-# ausentes, outliers e hipótese informal
-# gera docs/analises/analise-exploratoria-rq01-rq02.md
-python -m analysis.analyze_rq01_rq02
+### 7. Análises e relatórios
 
-# Relatório HTML interativo com gráficos de RQ01/RQ02 (idade e PRs aceitas)
-# gera docs/visualizacoes/report-rq01-rq02.html
-python -m analysis.report_rq01_rq02
+Rode sempre como módulo (`python -m ...`) a partir de `app/`. Rodar `python analysis/analyze_rq07.py` direto falha com `ModuleNotFoundError: No module named 'src'`.
 
-# Análise exploratória RQ03/RQ04 (1.000 repositórios completos da S02)
-# gera docs/analises/analise-rq03-rq04.md com estatística descritiva, ausentes,
-# outliers, sanidade da distribuição e hipótese informal
-python -m analysis.analyze_rq03_rq04
+| Comando | Saída |
+|---------|-------|
+| `python -m analysis.analyze_rq01_rq02` | `docs/analises/analise-exploratoria-rq01-rq02.md` |
+| `python -m analysis.analyze_rq03_rq04` | `docs/analises/analise-rq03-rq04.md` |
+| `python -m analysis.analyze_rq05_rq06` | `docs/analises/analise-exploratoria-rq05-rq06.md` |
+| `python -m analysis.analyze_rq07` | `docs/analises/analise-rq07.md` |
+| `python -m analysis.analyze_rq08` | `docs/analises/analise-rq08.md` |
+| `python -m analysis.report_rq01_rq02` | `docs/visualizacoes/report-rq01-rq02.html` |
+| `python -m analysis.report_rq03_rq04` | `docs/visualizacoes/report-rq03-rq04.html` |
+| `python -m analysis.report_rq05_rq06_rq07` | `docs/visualizacoes/report-rq05-rq06-rq07.html` |
+| `python -m analysis.report_rq08` | `docs/visualizacoes/report-rq08.html` |
+| `python -m analysis.report_correlation` | Matriz de correlação (Spearman e Pearson): Markdown, HTML e CSV |
+| `python -m analysis.report_dashboard` | `docs/visualizacoes/dashboard.html` |
 
-# Relatório HTML interativo com gráficos de RQ03/RQ04
-python -m analysis.report_rq03_rq04
+### 8. Snapshot do Kanban
 
-# Matriz de correlação global — Spearman, Pearson, Markdown, HTML e CSV
-python -m analysis.report_correlation
-
-# Análise RQ07 (bônus) — implementado; roda como módulo, não como script solto
-# (rodar "python analysis/analyze_rq07.py" direto falha com
-# ModuleNotFoundError: No module named 'src', pois o diretório do script não
-# tem app/ no sys.path — use -m a partir de app/)
-# gera docs/analises/analise-rq07.md
-python -m analysis.analyze_rq07
-
-# Análise RQ08 (bônus) — distribuição, outliers e valores ausentes de
-# fork_star_ratio sobre os 1.000 repositórios, confrontando a hipótese
-# informal de star-farming registrada em docs/metodologia.md
-# gera docs/analises/analise-rq08.md
-python -m analysis.analyze_rq08
-
-# Dashboard interativo — todas as RQs (KPIs, gráficos e tabela pesquisável
-# dos 1.000 repositórios) em uma única página com abas
-# gera docs/visualizacoes/dashboard.html
-python -m analysis.report_dashboard
-
-# Snapshot do Kanban (grava kanban/snapshots/kanban-snapshot-YYYY-MM-DD.csv)
-# Requer GITHUB_TOKEN com acesso à organização Laboratorio-Medicao.
-# Nota: tokens fine-grained com prazo > 366 dias são bloqueados pela org —
-# gere um token com prazo menor ou use um token clássico (classic PAT).
-python -m kanban.snapshot
-# opções:
+```bash
+python -m kanban.snapshot                                   # → kanban/snapshots/kanban-snapshot-YYYY-MM-DD.csv
 python -m kanban.snapshot --org Laboratorio-Medicao --project 1
 ```
 
+Requer `GITHUB_TOKEN` com acesso à organização `Laboratorio-Medicao`. Tokens *fine-grained* com prazo maior que 366 dias são bloqueados pela organização: gere um token com prazo menor ou use um token clássico.
+
 ---
 
-## Configuração do Processo (GitHub Projects)
+## 📊 Visualizações e dashboard
 
-O grupo utiliza um **GitHub Projects v2** com o seguinte board Kanban:
+Os relatórios são HTML interativo (Plotly) em [`docs/visualizacoes/`](docs/visualizacoes/). O `dashboard.html` reúne KPIs, gráficos de todas as RQs e uma tabela pesquisável dos 1.000 repositórios, organizados em abas.
+
+| RQ01 e RQ02 | RQ03 e RQ04 |
+|:--:|:--:|
+| ![RQ01 e RQ02](docs/visualizacoes/img-rq01-rq02.png) | ![RQ03 e RQ04](docs/visualizacoes/img-rq03-rq04.png) |
+
+| RQ05, RQ06 e RQ07 | RQ08 |
+|:--:|:--:|
+| ![RQ05, RQ06 e RQ07](docs/visualizacoes/img-rq05-rq06-rq07.png) | ![RQ08](docs/visualizacoes/img-rq08.png) |
+
+**Matriz de correlação global (Spearman, N ≈ 1.000):**
+
+![Correlação](docs/visualizacoes/img-correlacao.png)
+
+---
+
+## 🗂️ Processo: Sprints e Kanban
+
+| Sprint | Entrega | Pontos |
+|--------|---------|:------:|
+| **S01** | Query GraphQL + coleta de 100 repositórios + GitHub Projects configurado | 4 |
+| **S02** | Paginação para 1.000 repositórios + CSV + hipóteses informais + snapshot Kanban | 4 |
+| **S03** | Análise estatística + visualizações + dashboard interativo | 4 |
+| **Relatório** | Documento final com resultados, discussão e configuração do processo | 3 |
+
+O grupo usa um **GitHub Projects v2** com cinco colunas:
 
 | Coluna | Descrição |
 |--------|-----------|
-| **Backlog** | Tarefas identificadas mas ainda não priorizadas |
+| **Backlog** | Tarefas identificadas, ainda não priorizadas |
 | **To Do** | Tarefas priorizadas para a sprint atual |
-| **Doing** | Tarefas em andamento — sujeitas ao limite de WIP |
+| **Doing** | Tarefas em andamento, sujeitas ao limite de WIP |
 | **Review** | Tarefas concluídas aguardando revisão do grupo |
 | **Done** | Tarefas concluídas e validadas |
 
-**Limite de WIP (Work in Progress):** `6 itens na coluna Doing`
+**Limite de WIP: 6 itens em *Doing*.** O grupo tem 3 integrantes, então são 2 por pessoa. Isso permite iniciar uma segunda tarefa quando a primeira está bloqueada aguardando revisão, sem sobrecarregar ninguém e mantendo visibilidade do trabalho em andamento.
 
-**Justificativa:** O grupo é formado por 3 integrantes. Definimos WIP = 6 (2 por integrante) para acomodar situações em que uma tarefa está bloqueada aguardando revisão de outro membro, permitindo que o integrante inicie uma segunda tarefa sem paralisar o fluxo. Esse limite evita sobrecarga excessiva e mantém visibilidade sobre o trabalho em andamento.
+![Kanban ao final da S03](docs/visualizacoes/kanban-board-s03.png)
+
+O board será mantido e usado como objeto de estudo nos Labs 04 e 05. Os snapshots em `app/kanban/snapshots/` formam a série histórica para esses laboratórios.
 
 ---
 
-## Equipe
+## 📚 Documentação
+
+| Documento | Conteúdo |
+|-----------|----------|
+| [`docs/relatorio.md`](docs/relatorio.md) | Relatório final: GQM, hipóteses, metodologia, resultados, conclusão |
+| [`docs/metodologia.md`](docs/metodologia.md) | Decisões metodológicas (filtros, operacionalização das métricas) |
+| [`docs/analises/`](docs/analises/) | Análise estatística de cada RQ |
+| [`docs/validacoes/`](docs/validacoes/) | Validação cruzada GraphQL × REST |
+| [`docs/enunciado/`](docs/enunciado/) | Enunciado original do laboratório |
+
+**Links:**
+- [Repositório da organização](https://github.com/Laboratorio-Medicao/Lab01)
+- [GitHub Projects (Kanban)](https://github.com/orgs/Laboratorio-Medicao/projects/1)
+
+---
+
+## 👥 Equipe
 
 | Integrante | RQs | Responsabilidade principal |
-|------------|-----|---------------------------|
-| Pessoa A | RQ01, RQ02 | Client GraphQL + análise de idade e PRs |
-| Pessoa B | RQ03, RQ04 | Paginação + análise de releases e atualização |
-| Pessoa C | RQ05, RQ06, RQ07 | Linguagens + issues + bônus + export Kanban |
+|------------|-----|----------------------------|
+| Marcos Alberto Ferreira Pinto | RQ01, RQ02, RQ08 | Client GraphQL + análise de idade e PRs |
+| Arthur Luiz Alves Soares | RQ03, RQ04 | Paginação + análise de releases e atualização |
+| Guilherme de Almeida Rocha Vieira | RQ05, RQ06, RQ07 | Linguagens + issues + bônus + export Kanban |
 
 ---
 
-## Links
+## 📖 Referências
 
-- **Repositório:** https://github.com/Laboratorio-Medicao/Lab01
-- **GitHub Projects (Kanban):** https://github.com/orgs/Laboratorio-Medicao/projects/1
-- **Relatório Final:** [docs/relatorio.md](docs/relatorio.md)
+BASILI, V. R.; CALDIERA, G.; ROMBACH, H. D. **The Goal Question Metric Approach**. Encyclopedia of Software Engineering, 1994.
+
+GITHUB. **GitHub GraphQL API Documentation**. Disponível em: https://docs.github.com/en/graphql.
+
+GITHUB. **Rate limits for the GraphQL API**. Disponível em: https://docs.github.com/en/graphql/overview/rate-limits-and-node-limits-for-the-graphql-api.
+
+TIOBE. **TIOBE Index**, agosto de 2026. Disponível em: https://www.tiobe.com/tiobe-index/.
+
+---
+
+---
+
+<div align="center">
+  <img width="70%" alt="pucminas" src="image/banner-institucional.svg"/>
+</div>
+<p align="center">Fonte do banner: <a href="https://github.com/joaopauloaramuni">João Paulo Carneiro Aramuni</a></p>
+
+---
